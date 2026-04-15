@@ -54,6 +54,193 @@ mb-apiserver 支持内存数据库和 MySQL 数据库，默认使用内存数据
 
 并修改 configs/mb-apiserver.yaml 文件中的 `enable-memory-store` 为 `false`。
 
+## Docker 部署
+
+### 镜像构建
+
+从项目源码构建 Docker 镜像：
+
+```bash
+# 进入项目根目录
+cd miniblog
+
+# 构建 mb-apiserver 镜像
+docker build -f build/docker/mb-apiserver/Dockerfile -t mb-apiserver:latest .
+```
+
+构建参数说明：
+- `GOPROXY`: Go 模块代理，默认 `https://goproxy.cn,direct`
+- `GOOS`: 目标操作系统，默认 `linux`
+- `GOARCH`: 目标架构，默认 `amd64`
+
+示例：
+```bash
+# 使用自定义代理构建
+docker build -f build/docker/mb-apiserver/Dockerfile \
+  --build-arg GOPROXY=https://proxy.golang.org,direct \
+  -t mb-apiserver:latest .
+```
+
+### 容器启动
+
+#### 方式一：使用内存数据库（开发测试）
+
+```bash
+docker run -d \
+  --name mb-apiserver \
+  -p 5555:5555 \
+  -p 6666:6666 \
+  -e MINIBLOG_ENABLE_MEMORY_STORE=true \
+  -e MINIBLOG_JWT_KEY=your-secret-key \
+  mb-apiserver:latest
+```
+
+#### 方式二：连接 MySQL 数据库（生产环境）
+
+1. 首先启动 MySQL 容器并初始化数据库：
+
+```bash
+# 创建 Docker 网络
+docker network create miniblog-net
+
+# 启动 MySQL 容器
+docker run -d \
+  --name mysql \
+  --network miniblog-net \
+  -e MYSQL_ROOT_PASSWORD=root1234 \
+  -e MYSQL_DATABASE=miniblog \
+  -e MYSQL_USER=miniblog \
+  -e MYSQL_PASSWORD=miniblog1234 \
+  -v $(pwd)/configs/miniblog.sql:/docker-entrypoint-initdb.d/miniblog.sql \
+  mysql:8.0
+
+# 等待 MySQL 初始化完成（约 30 秒）
+sleep 30
+```
+
+2. 启动 mb-apiserver 容器：
+
+```bash
+docker run -d \
+  --name mb-apiserver \
+  --network miniblog-net \
+  -p 5555:5555 \
+  -p 6666:6666 \
+  -e MINIBLOG_ENABLE_MEMORY_STORE=false \
+  -e MINIBLOG_JWT_KEY=your-production-secret-key \
+  -e MINIBLOG_MYSQL_ADDR=mysql:3306 \
+  -e MINIBLOG_MYSQL_USERNAME=miniblog \
+  -e MINIBLOG_MYSQL_PASSWORD=miniblog1234 \
+  -e MINIBLOG_MYSQL_DATABASE=miniblog \
+  mb-apiserver:latest
+```
+
+#### 方式三：使用配置文件启动
+
+```bash
+docker run -d \
+  --name mb-apiserver \
+  -p 5555:5555 \
+  -p 6666:6666 \
+  -v $(pwd)/configs/mb-apiserver-production.yaml:/opt/miniblog/etc/mb-apiserver.yaml \
+  mb-apiserver:latest
+```
+
+### 配置注入方式
+
+mb-apiserver 支持以下三种配置方式，优先级从高到低：
+
+1. **命令行参数**：启动时通过 `--<flag>` 指定
+2. **环境变量**：使用 `MINIBLOG_` 前缀，配置项中的 `-` 和 `.` 替换为 `_`
+3. **配置文件**：YAML 格式配置文件
+
+常用环境变量对照表：
+
+| 配置文件项 | 环境变量 |
+|-----------|---------|
+| `server-mode` | `MINIBLOG_SERVER_MODE` |
+| `jwt-key` | `MINIBLOG_JWT_KEY` |
+| `expiration` | `MINIBLOG_EXPIRATION` |
+| `enable-memory-store` | `MINIBLOG_ENABLE_MEMORY_STORE` |
+| `mysql.addr` | `MINIBLOG_MYSQL_ADDR` |
+| `mysql.username` | `MINIBLOG_MYSQL_USERNAME` |
+| `mysql.password` | `MINIBLOG_MYSQL_PASSWORD` |
+| `mysql.database` | `MINIBLOG_MYSQL_DATABASE` |
+| `http.addr` | `MINIBLOG_HTTP_ADDR` |
+| `grpc.addr` | `MINIBLOG_GRPC_ADDR` |
+
+### 接口验证
+
+#### 健康检查
+
+```bash
+# HTTP 健康检查
+curl http://localhost:5555/healthz
+
+# 预期返回
+{"status":"Healthy","timestamp":"2024-12-26 23:50:29"}
+```
+
+#### 用户接口验证
+
+```bash
+# 创建用户
+curl -X POST http://localhost:5555/v1/users \
+  -H "Content-Type: application/json" \
+  -d '{"username":"testuser","password":"test1234","nickname":"测试用户","email":"test@example.com"}'
+
+# 用户登录（获取 Token）
+curl -X POST http://localhost:5555/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"root","password":"miniblog1234"}'
+
+# 预期返回（包含 JWT Token）
+{"token":"eyJhbGciOiJIUzI1NiIs...","expireAt":"2024-12-27 01:50:29"}
+
+# 获取用户列表（需要认证）
+curl http://localhost:5555/v1/users \
+  -H "Authorization: Bearer <your-token>"
+
+# 获取用户详情（需要认证）
+curl http://localhost:5555/v1/users/user-000000 \
+  -H "Authorization: Bearer <your-token>"
+```
+
+#### 博客接口验证
+
+```bash
+# 创建博客（需要认证）
+curl -X POST http://localhost:5555/v1/posts \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <your-token>" \
+  -d '{"title":"我的第一篇博客","content":"这是博客内容"}'
+
+# 获取博客列表（需要认证）
+curl http://localhost:5555/v1/posts \
+  -H "Authorization: Bearer <your-token>"
+
+# 获取博客详情（需要认证）
+curl http://localhost:5555/v1/posts/<postID> \
+  -H "Authorization: Bearer <your-token>"
+
+# 更新博客（需要认证）
+curl -X PUT http://localhost:5555/v1/posts/<postID> \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <your-token>" \
+  -d '{"title":"更新后的标题","content":"更新后的内容"}'
+
+# 删除博客（需要认证）
+curl -X DELETE "http://localhost:5555/v1/posts?postIDs=<postID>" \
+  -H "Authorization: Bearer <your-token>"
+```
+
+### 默认账户
+
+使用内存数据库或导入 `miniblog.sql` 后，系统会创建默认管理员账户：
+
+- 用户名：`root`
+- 密码：`miniblog1234`
+
 ## Documentation
 
 [用户手册](./docs/guide/zh-CN/README.md)、[开发手册](./docs/devel/zh-CN/README.md)

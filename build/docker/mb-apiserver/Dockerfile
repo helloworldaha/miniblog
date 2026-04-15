@@ -4,24 +4,52 @@
 # this file is https://github.com/onexstack/miniblog. The professional
 # version of this repository is https://github.com/onexstack/onex.
 
-# 定义生产环境的基础镜像为 Debian Trixie
-ARG prod_image=debian:trixie
+# ==================== 构建阶段 ====================
+FROM golang:1.23.5-bookworm AS builder
 
-# 使用指定的基础镜像
-FROM ${prod_image}
-# 设置维护者信息
+ARG GOPROXY=https://goproxy.cn,direct
+ARG GOOS=linux
+ARG GOARCH=amd64
+
+ENV GOPROXY=${GOPROXY} \
+    CGO_ENABLED=0 \
+    GOOS=${GOOS} \
+    GOARCH=${GOARCH}
+
+WORKDIR /build
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+RUN rm -f go.work go.work.sum && \
+    go build -ldflags="-s -w" -o /build/mb-apiserver ./cmd/mb-apiserver
+
+# ==================== 生产阶段 ====================
+FROM debian:bookworm-slim AS prod
+
 LABEL maintainer="<colin404@foxmail.com>"
+LABEL description="MiniBlog API Server"
 
-# 设置工作目录为 /opt/miniblog
+RUN sed -i 's/deb.debian.org/mirrors.aliyun.com/g' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    tzdata \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
+    && echo "Asia/Shanghai" > /etc/timezone
+
 WORKDIR /opt/miniblog
 
-RUN ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
-      echo "Asia/Shanghai" > /etc/timezone  # 设置时区为上海
+RUN mkdir -p /opt/miniblog/bin /opt/miniblog/etc /opt/miniblog/log
 
-RUN mkdir -p /opt/miniblog/log # 创建日志目录
+COPY --from=builder /build/mb-apiserver /opt/miniblog/bin/
+COPY --from=builder /build/configs/mb-apiserver.yaml /opt/miniblog/etc/mb-apiserver.yaml
 
-# 将 mb-apiserver 可执行文件复制到工作目录下的 bin 目录
-COPY mb-apiserver /opt/miniblog/bin/
+RUN chmod +x /opt/miniblog/bin/mb-apiserver
 
-# 设置容器启动时执行的命令
+EXPOSE 5555 6666
+
 ENTRYPOINT ["/opt/miniblog/bin/mb-apiserver"]
+CMD ["--config", "/opt/miniblog/etc/mb-apiserver.yaml"]
