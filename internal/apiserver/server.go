@@ -13,12 +13,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"github.com/onexstack/onexstack/pkg/authz"
 	genericoptions "github.com/onexstack/onexstack/pkg/options"
 	"github.com/onexstack/onexstack/pkg/ptr"
 	"github.com/onexstack/onexstack/pkg/store/where"
 	"github.com/onexstack/onexstack/pkg/token"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
 	"github.com/onexstack/miniblog/internal/apiserver/biz"
@@ -136,11 +136,8 @@ func (cfg *Config) NewDB() (*gorm.DB, error) {
 	}
 
 	log.Infow("Initializing database connection", "type", "memory", "engine", "SQLite")
-	// 使用SQLite内存模式配置数据库
-	// ?cache=shared 用于设置 SQLite 的缓存模式为 共享缓存模式 (shared)。
-	// 默认情况下，SQLite 的每个数据库连接拥有自己的独立缓存，这种模式称为 专用缓存 (private)。
-	// 使用 共享缓存模式 (shared) 后，不同连接可以共享同一个内存中的数据库和缓存。
-	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+	// 使用SQLite内存模式配置数据库（使用纯Go实现的SQLite驱动，无需CGO）
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		log.Errorw("Failed to create database connection", "err", err)
 		return nil, err
