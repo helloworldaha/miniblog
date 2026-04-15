@@ -54,6 +54,189 @@ mb-apiserver 支持内存数据库和 MySQL 数据库，默认使用内存数据
 
 并修改 configs/mb-apiserver.yaml 文件中的 `enable-memory-store` 为 `false`。
 
+---
+
+## Docker 部署
+
+### 镜像构建
+
+在项目根目录下执行以下命令构建 Docker 镜像：
+
+```bash
+# 构建镜像
+docker build -f build/docker/mb-apiserver/Dockerfile -t miniblog/mb-apiserver:latest .
+
+# 查看镜像
+docker images | grep mb-apiserver
+```
+
+### 启动容器
+
+#### 方式一：使用默认配置（内存数据库）
+
+```bash
+# 启动容器
+docker run -d \
+  --name mb-apiserver \
+  -p 5555:5555 \
+  -p 6666:6666 \
+  miniblog/mb-apiserver:latest
+
+# 查看日志
+docker logs -f mb-apiserver
+```
+
+#### 方式二：使用环境变量覆盖配置
+
+支持通过环境变量覆盖配置项，环境变量前缀为 `MINIBLOG`，配置项中的 `.` 和 `-` 需要替换为 `_`：
+
+```bash
+# 使用环境变量启动（连接 MySQL 数据库）
+docker run -d \
+  --name mb-apiserver \
+  -p 5555:5555 \
+  -p 6666:6666 \
+  -e MINIBLOG_SERVER_MODE=gin \
+  -e MINIBLOG_JWT_KEY=your-secret-key-at-least-6-chars \
+  -e MINIBLOG_ENABLE_MEMORY_STORE=false \
+  -e MINIBLOG_MYSQL_ADDR=mysql:3306 \
+  -e MINIBLOG_MYSQL_USERNAME=miniblog \
+  -e MINIBLOG_MYSQL_PASSWORD=miniblog1234 \
+  -e MINIBLOG_MYSQL_DATABASE=miniblog \
+  miniblog/mb-apiserver:latest
+```
+
+#### 方式三：挂载自定义配置文件
+
+```bash
+# 挂载自定义配置文件
+docker run -d \
+  --name mb-apiserver \
+  -p 5555:5555 \
+  -p 6666:6666 \
+  -v /path/to/your/mb-apiserver.yaml:/opt/miniblog/etc/mb-apiserver.yaml \
+  miniblog/mb-apiserver:latest
+```
+
+### 配置注入方式
+
+mb-apiserver 支持以下三种配置方式，优先级从高到低：
+
+1. **命令行参数**：直接通过命令行参数传递配置
+2. **环境变量**：以 `MINIBLOG_` 为前缀的环境变量
+3. **配置文件**：YAML 格式的配置文件
+
+#### 环境变量映射规则
+
+| 配置文件项 | 环境变量 |
+|-----------|---------|
+| `server-mode` | `MINIBLOG_SERVER_MODE` |
+| `jwt-key` | `MINIBLOG_JWT_KEY` |
+| `expiration` | `MINIBLOG_EXPIRATION` |
+| `enable-memory-store` | `MINIBLOG_ENABLE_MEMORY_STORE` |
+| `http.addr` | `MINIBLOG_HTTP_ADDR` |
+| `grpc.addr` | `MINIBLOG_GRPC_ADDR` |
+| `mysql.addr` | `MINIBLOG_MYSQL_ADDR` |
+| `mysql.username` | `MINIBLOG_MYSQL_USERNAME` |
+| `mysql.password` | `MINIBLOG_MYSQL_PASSWORD` |
+| `mysql.database` | `MINIBLOG_MYSQL_DATABASE` |
+
+### 接口验证
+
+容器启动后，可通过以下方式验证服务是否正常运行：
+
+#### 1. 健康检查接口
+
+```bash
+# 健康检查
+curl http://localhost:5555/healthz
+# 预期返回：{"status":"Healthy","timestamp":"2024-12-26 23:50:29"}
+```
+
+#### 2. 用户接口验证
+
+```bash
+# 创建用户
+curl -X POST http://localhost:5555/v1/users \
+  -H "Content-Type: application/json" \
+  -d '{"username":"testuser","password":"test123456","nickname":"测试用户","email":"test@example.com"}'
+
+# 用户登录（获取 Token）
+curl -X POST http://localhost:5555/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"root","password":"miniblog1234"}'
+# 返回示例：{"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."}
+
+# 获取用户列表（需要认证）
+curl http://localhost:5555/v1/users \
+  -H "Authorization: Bearer <your-token>"
+
+# 获取用户详情（需要认证）
+curl http://localhost:5555/v1/users/<userID> \
+  -H "Authorization: Bearer <your-token>"
+```
+
+#### 3. 博客接口验证
+
+```bash
+# 创建博客（需要认证）
+curl -X POST http://localhost:5555/v1/posts \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <your-token>" \
+  -d '{"title":"我的第一篇博客","content":"这是博客内容"}'
+
+# 获取博客列表（需要认证）
+curl http://localhost:5555/v1/posts \
+  -H "Authorization: Bearer <your-token>"
+
+# 获取博客详情（需要认证）
+curl http://localhost:5555/v1/posts/<postID> \
+  -H "Authorization: Bearer <your-token>"
+
+# 更新博客（需要认证）
+curl -X PUT http://localhost:5555/v1/posts/<postID> \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <your-token>" \
+  -d '{"title":"更新后的标题","content":"更新后的内容"}'
+
+# 删除博客（需要认证）
+curl -X DELETE http://localhost:5555/v1/posts \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <your-token>" \
+  -d '{"postIDs":["<postID>"]}'
+```
+
+### 默认用户
+
+系统默认创建了一个管理员用户：
+
+| 字段 | 值 |
+|-----|-----|
+| 用户名 | `root` |
+| 密码 | `miniblog1234` |
+| 用户ID | `user-000000` |
+
+### 容器管理
+
+```bash
+# 停止容器
+docker stop mb-apiserver
+
+# 启动容器
+docker start mb-apiserver
+
+# 重启容器
+docker restart mb-apiserver
+
+# 删除容器
+docker rm -f mb-apiserver
+
+# 进入容器
+docker exec -it mb-apiserver /bin/bash
+```
+
+---
+
 ## Documentation
 
 [用户手册](./docs/guide/zh-CN/README.md)、[开发手册](./docs/devel/zh-CN/README.md)

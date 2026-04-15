@@ -1,0 +1,45 @@
+# Copyright 2024 孔令飞 <colin404@foxmail.com>. All rights reserved.
+# Use of this source code is governed by a MIT style
+# license that can be found in the LICENSE file. The original repo for
+# this file is https://github.com/onexstack/miniblog. The professional
+# version of this repository is https://github.com/onexstack/onex.
+
+# Docker 部署专用配置文件
+# 支持通过环境变量覆盖配置项，环境变量前缀为 MINIBLOG
+# 例如：MINIBLOG_SERVER_MODE=gin, MINIBLOG_JWT_KEY=your-secret-key
+
+# 服务器类型，可选值：grpc, grpc-gateway, gin
+server-mode: gin
+# JWT 签发密钥（生产环境请修改）
+jwt-key: Rtg8BPKNEf2mB4mgvKONGPZZQSaJWNLijxR42qRgq0iBb5
+# JWT Token 过期时间
+expiration: 2h
+# 是否启用内存数据库（容器默认使用内存数据库便于快速启动）
+enable-memory-store: true
+
+# HTTP 服务器相关配置
+http:
+  addr: :5555
+
+# GRPC 服务器相关配置
+grpc:
+  addr: :6666
+
+# MySQL 数据库相关配置（当 enable-memory-store 为 false 时使用）
+mysql:
+  addr: mysql:3306
+  username: miniblog
+  password: miniblog1234
+  database: miniblog
+  max-idle-connections: 100
+  max-open-connections: 100
+  max-connection-life-time: 10s
+  log-level: 4
+
+# 日志配置
+log:
+  disable-caller: false
+  disable-stacktrace: false
+  level: info
+  format: json
+  output-paths: [stdout]
