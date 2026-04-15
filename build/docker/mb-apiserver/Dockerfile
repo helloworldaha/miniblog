@@ -4,24 +4,34 @@
 # this file is https://github.com/onexstack/miniblog. The professional
 # version of this repository is https://github.com/onexstack/onex.
 
-# 定义生产环境的基础镜像为 Debian Trixie
-ARG prod_image=debian:trixie
+# 使用说明:
+# 方式一：先在项目根目录编译 Linux 二进制，再构建镜像
+#   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o mb-apiserver-linux ./cmd/mb-apiserver/main.go
+#   docker build -f build/docker/mb-apiserver/Dockerfile -t mb-apiserver:latest .
+#
+# 方式二：使用多阶段构建（需要良好的网络环境下载 Go 依赖）
+#   取消注释下面的构建阶段，注释下面的直接构建阶段
 
-# 使用指定的基础镜像
-FROM ${prod_image}
-# 设置维护者信息
+# ========== 方式：直接使用预编译二进制构建 ==========
+FROM alpine:latest
+
 LABEL maintainer="<colin404@foxmail.com>"
 
-# 设置工作目录为 /opt/miniblog
 WORKDIR /opt/miniblog
 
-RUN ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
-      echo "Asia/Shanghai" > /etc/timezone  # 设置时区为上海
+RUN apk add --no-cache tzdata ca-certificates && \
+    ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
+    echo "Asia/Shanghai" > /etc/timezone && \
+    mkdir -p /opt/miniblog/bin /opt/miniblog/etc /opt/miniblog/log
 
-RUN mkdir -p /opt/miniblog/log # 创建日志目录
+COPY mb-apiserver-linux /opt/miniblog/bin/mb-apiserver
+COPY configs/mb-apiserver.yaml /opt/miniblog/etc/
 
-# 将 mb-apiserver 可执行文件复制到工作目录下的 bin 目录
-COPY mb-apiserver /opt/miniblog/bin/
+RUN chmod +x /opt/miniblog/bin/mb-apiserver
 
-# 设置容器启动时执行的命令
+ENV MINIBLOG_CONFIG=/opt/miniblog/etc/mb-apiserver.yaml
+
+EXPOSE 5555 6666
+
 ENTRYPOINT ["/opt/miniblog/bin/mb-apiserver"]
+CMD ["-c", "/opt/miniblog/etc/mb-apiserver.yaml"]
