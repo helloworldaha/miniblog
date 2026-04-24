@@ -14,6 +14,7 @@ import (
 	"github.com/onexstack/onexstack/pkg/authz"
 
 	"github.com/onexstack/miniblog/internal/apiserver/biz"
+	"github.com/onexstack/miniblog/internal/apiserver/pkg/cache"
 	"github.com/onexstack/miniblog/internal/apiserver/pkg/validation"
 	"github.com/onexstack/miniblog/internal/apiserver/store"
 	ginmw "github.com/onexstack/miniblog/internal/pkg/middleware/gin"
@@ -23,9 +24,9 @@ import (
 func InitializeWebServer(*Config) (server.Server, error) {
 	wire.Build(
 		wire.NewSet(NewWebServer, wire.FieldsOf(new(*Config), "ServerMode")),
-		wire.Struct(new(ServerConfig), "*"), // * 表示注入全部字段
-		wire.NewSet(store.ProviderSet, biz.ProviderSet),
-		ProvideDB, // 提供数据库实例
+		wire.Struct(new(ServerConfig), "*"),
+		wire.NewSet(store.ProviderSet, biz.ProviderSet, cache.ProviderSet),
+		ProvideDB,
 		validation.ProviderSet,
 		wire.NewSet(
 			wire.Struct(new(UserRetriever), "*"),

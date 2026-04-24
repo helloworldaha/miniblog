@@ -15,9 +15,11 @@ import (
 	"github.com/onexstack/onexstack/pkg/store/where"
 
 	"github.com/onexstack/miniblog/internal/apiserver/model"
+	"github.com/onexstack/miniblog/internal/apiserver/pkg/cache"
 	"github.com/onexstack/miniblog/internal/apiserver/pkg/conversion"
 	"github.com/onexstack/miniblog/internal/apiserver/store"
 	"github.com/onexstack/miniblog/internal/pkg/contextx"
+	"github.com/onexstack/miniblog/internal/pkg/log"
 	apiv1 "github.com/onexstack/miniblog/pkg/api/apiserver/v1"
 )
 
@@ -38,14 +40,15 @@ type PostExpansion interface{}
 // postBiz 是 PostBiz 接口的实现.
 type postBiz struct {
 	store store.IStore
+	cache cache.Cache
 }
 
 // 确保 postBiz 实现了 PostBiz 接口.
 var _ PostBiz = (*postBiz)(nil)
 
 // New 创建 postBiz 的实例.
-func New(store store.IStore) *postBiz {
-	return &postBiz{store: store}
+func New(store store.IStore, cache cache.Cache) *postBiz {
+	return &postBiz{store: store, cache: cache}
 }
 
 // Create 实现 PostBiz 接口中的 Create 方法.
@@ -57,6 +60,8 @@ func (b *postBiz) Create(ctx context.Context, rq *apiv1.CreatePostRequest) (*api
 	if err := b.store.Post().Create(ctx, &postM); err != nil {
 		return nil, err
 	}
+
+	b.cache.DeleteByPrefix(ctx, cache.PrefixPostList)
 
 	return &apiv1.CreatePostResponse{PostID: postM.PostID}, nil
 }
@@ -81,6 +86,8 @@ func (b *postBiz) Update(ctx context.Context, rq *apiv1.UpdatePostRequest) (*api
 		return nil, err
 	}
 
+	b.cache.DeleteByPrefix(ctx, cache.PrefixPostList)
+
 	return &apiv1.UpdatePostResponse{}, nil
 }
 
@@ -90,6 +97,8 @@ func (b *postBiz) Delete(ctx context.Context, rq *apiv1.DeletePostRequest) (*api
 	if err := b.store.Post().Delete(ctx, whr); err != nil {
 		return nil, err
 	}
+
+	b.cache.DeleteByPrefix(ctx, cache.PrefixPostList)
 
 	return &apiv1.DeletePostResponse{}, nil
 }
@@ -107,6 +116,15 @@ func (b *postBiz) Get(ctx context.Context, rq *apiv1.GetPostRequest) (*apiv1.Get
 
 // List 实现 PostBiz 接口中的 List 方法.
 func (b *postBiz) List(ctx context.Context, rq *apiv1.ListPostRequest) (*apiv1.ListPostResponse, error) {
+	userID := contextx.UserID(ctx)
+	cacheKey := cache.GenerateKey(cache.PrefixPostList, userID, rq.GetOffset(), rq.GetLimit())
+
+	var cachedResp apiv1.ListPostResponse
+	if b.cache.Get(ctx, cacheKey, &cachedResp) {
+		log.W(ctx).Debugw("Get posts from cache", "count", len(cachedResp.Posts))
+		return &cachedResp, nil
+	}
+
 	whr := where.T(ctx).P(int(rq.GetOffset()), int(rq.GetLimit()))
 	count, postList, err := b.store.Post().List(ctx, whr)
 	if err != nil {
@@ -119,5 +137,12 @@ func (b *postBiz) List(ctx context.Context, rq *apiv1.ListPostRequest) (*apiv1.L
 		posts = append(posts, converted)
 	}
 
-	return &apiv1.ListPostResponse{TotalCount: count, Posts: posts}, nil
+	log.W(ctx).Debugw("Get posts from backend storage", "count", len(posts))
+
+	resp := &apiv1.ListPostResponse{TotalCount: count, Posts: posts}
+	if count > 0 {
+		b.cache.Set(ctx, cacheKey, resp)
+	}
+
+	return resp, nil
 }

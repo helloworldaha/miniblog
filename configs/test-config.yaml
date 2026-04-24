@@ -1,0 +1,20 @@
+server-mode: grpc-gateway
+jwt-key: Rtg8BPKNEf2mB4mgvKONGPZZQSaJWNLijxR42qRgq0iBb5
+expiration: 2h
+enable-memory-store: true
+
+tls:
+  use-tls: false
+
+http:
+  addr: :15555
+
+grpc:
+  addr: :16666
+
+log:
+  disable-caller: false
+  disable-stacktrace: false
+  level: debug
+  format: console
+  output-paths: [stdout]

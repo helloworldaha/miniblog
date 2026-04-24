@@ -28,11 +28,14 @@ type PostStore interface {
 }
 
 // PostExpansion 定义了帖子操作的附加方法.
-type PostExpansion interface{}
+type PostExpansion interface {
+	CountByUserIDs(ctx context.Context, userIDs []string) (map[string]int64, error)
+}
 
 // postStore 是 PostStore 接口的实现.
 type postStore struct {
 	*genericstore.Store[model.PostM]
+	store *datastore
 }
 
 // 确保 postStore 实现了 PostStore 接口.
@@ -42,5 +45,37 @@ var _ PostStore = (*postStore)(nil)
 func newPostStore(store *datastore) *postStore {
 	return &postStore{
 		Store: genericstore.NewStore[model.PostM](store, NewLogger()),
+		store: store,
 	}
+}
+
+type postCountResult struct {
+	UserID string `gorm:"column:userID"`
+	Count  int64  `gorm:"column:count"`
+}
+
+// CountByUserIDs 批量统计多个用户的文章数量.
+func (s *postStore) CountByUserIDs(ctx context.Context, userIDs []string) (map[string]int64, error) {
+	if len(userIDs) == 0 {
+		return map[string]int64{}, nil
+	}
+
+	var results []postCountResult
+	err := s.store.DB(ctx).
+		Model(&model.PostM{}).
+		Select("userID, COUNT(*) as count").
+		Where("userID IN ?", userIDs).
+		Group("userID").
+		Scan(&results).Error
+
+	if err != nil {
+		return nil, err
+	}
+
+	countMap := make(map[string]int64, len(results))
+	for _, r := range results {
+		countMap[r.UserID] = r.Count
+	}
+
+	return countMap, nil
 }

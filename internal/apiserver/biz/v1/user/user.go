@@ -10,17 +10,16 @@ package user
 
 import (
 	"context"
-	"sync"
 
 	"github.com/jinzhu/copier"
 	"github.com/onexstack/onexstack/pkg/authn"
 	"github.com/onexstack/onexstack/pkg/authz"
 	"github.com/onexstack/onexstack/pkg/store/where"
 	"github.com/onexstack/onexstack/pkg/token"
-	"golang.org/x/sync/errgroup"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/onexstack/miniblog/internal/apiserver/model"
+	"github.com/onexstack/miniblog/internal/apiserver/pkg/cache"
 	"github.com/onexstack/miniblog/internal/apiserver/pkg/conversion"
 	"github.com/onexstack/miniblog/internal/apiserver/store"
 	"github.com/onexstack/miniblog/internal/pkg/contextx"
@@ -53,13 +52,14 @@ type UserExpansion interface {
 type userBiz struct {
 	store store.IStore
 	authz *authz.Authz
+	cache cache.Cache
 }
 
 // 确保 userBiz 实现了 UserBiz 接口.
 var _ UserBiz = (*userBiz)(nil)
 
-func New(store store.IStore, authz *authz.Authz) *userBiz {
-	return &userBiz{store: store, authz: authz}
+func New(store store.IStore, authz *authz.Authz, cache cache.Cache) *userBiz {
+	return &userBiz{store: store, authz: authz, cache: cache}
 }
 
 // Login 实现 UserBiz 接口中的 Login 方法.
@@ -124,14 +124,22 @@ func (b *userBiz) Create(ctx context.Context, rq *apiv1.CreateUserRequest) (*api
 	var userM model.UserM
 	_ = copier.Copy(&userM, rq)
 
-	if err := b.store.User().Create(ctx, &userM); err != nil {
-		return nil, err
-	}
-
 	if _, err := b.authz.AddGroupingPolicy(userM.UserID, known.RoleUser); err != nil {
 		log.W(ctx).Errorw("Failed to add grouping policy for user", "user", userM.UserID, "role", known.RoleUser)
 		return nil, errno.ErrAddRole.WithMessage(err.Error())
 	}
+
+	err := b.store.TX(ctx, func(txCtx context.Context) error {
+		return b.store.User().Create(txCtx, &userM)
+	})
+
+	if err != nil {
+		_, _ = b.authz.RemoveGroupingPolicy(userM.UserID, known.RoleUser)
+		log.W(ctx).Errorw("Failed to create user, rolling back role assignment", "user", userM.UserID, "err", err)
+		return nil, err
+	}
+
+	b.cache.DeleteByPrefix(ctx, cache.PrefixUserList)
 
 	return &apiv1.CreateUserResponse{UserID: userM.UserID}, nil
 }
@@ -160,21 +168,31 @@ func (b *userBiz) Update(ctx context.Context, rq *apiv1.UpdateUserRequest) (*api
 		return nil, err
 	}
 
+	b.cache.DeleteByPrefix(ctx, cache.PrefixUserList)
+
 	return &apiv1.UpdateUserResponse{}, nil
 }
 
 // Delete 实现 UserBiz 接口中的 Delete 方法.
 func (b *userBiz) Delete(ctx context.Context, rq *apiv1.DeleteUserRequest) (*apiv1.DeleteUserResponse, error) {
-	// 只有 `root` 用户可以删除用户，并且可以删除其他用户
-	// 所以这里不用 where.T()，因为 where.T() 会查询 `root` 用户自己
-	if err := b.store.User().Delete(ctx, where.F("userID", rq.GetUserID())); err != nil {
+	userID := rq.GetUserID()
+
+	if _, err := b.authz.RemoveGroupingPolicy(userID, known.RoleUser); err != nil {
+		log.W(ctx).Errorw("Failed to remove grouping policy for user", "user", userID, "role", known.RoleUser)
+		return nil, errno.ErrRemoveRole.WithMessage(err.Error())
+	}
+
+	err := b.store.TX(ctx, func(txCtx context.Context) error {
+		return b.store.User().Delete(txCtx, where.F("userID", userID))
+	})
+
+	if err != nil {
+		_, _ = b.authz.AddGroupingPolicy(userID, known.RoleUser)
+		log.W(ctx).Errorw("Failed to delete user, restoring role assignment", "user", userID, "err", err)
 		return nil, err
 	}
 
-	if _, err := b.authz.RemoveGroupingPolicy(rq.GetUserID(), known.RoleUser); err != nil {
-		log.W(ctx).Errorw("Failed to remove grouping policy for user", "user", rq.GetUserID(), "role", known.RoleUser)
-		return nil, errno.ErrRemoveRole.WithMessage(err.Error())
-	}
+	b.cache.DeleteByPrefix(ctx, cache.PrefixUserList)
 
 	return &apiv1.DeleteUserResponse{}, nil
 }
@@ -191,8 +209,17 @@ func (b *userBiz) Get(ctx context.Context, rq *apiv1.GetUserRequest) (*apiv1.Get
 
 // List 实现 UserBiz 接口中的 List 方法.
 func (b *userBiz) List(ctx context.Context, rq *apiv1.ListUserRequest) (*apiv1.ListUserResponse, error) {
+	isAdmin := contextx.Username(ctx) == known.AdminUsername
+	cacheKey := cache.GenerateKey(cache.PrefixUserList, rq.GetOffset(), rq.GetLimit(), isAdmin)
+
+	var cachedResp apiv1.ListUserResponse
+	if b.cache.Get(ctx, cacheKey, &cachedResp) {
+		log.W(ctx).Debugw("Get users from cache", "count", len(cachedResp.Users))
+		return &cachedResp, nil
+	}
+
 	whr := where.P(int(rq.GetOffset()), int(rq.GetLimit()))
-	if contextx.Username(ctx) != known.AdminUsername {
+	if !isAdmin {
 		whr.T(ctx)
 	}
 
@@ -201,47 +228,34 @@ func (b *userBiz) List(ctx context.Context, rq *apiv1.ListUserRequest) (*apiv1.L
 		return nil, err
 	}
 
-	var m sync.Map
-	eg, ctx := errgroup.WithContext(ctx)
-
-	// 设置最大并发数量为常量 MaxConcurrency
-	eg.SetLimit(known.MaxErrGroupConcurrency)
-
-	// 使用 goroutine 提高接口性能
+	userIDs := make([]string, 0, len(userList))
 	for _, user := range userList {
-		eg.Go(func() error {
-			select {
-			case <-ctx.Done():
-				return nil
-			default:
-				count, _, err := b.store.Post().List(ctx, where.T(ctx))
-				if err != nil {
-					return err
-				}
-
-				converted := conversion.UserModelToUserV1(user)
-				converted.PostCount = count
-				m.Store(user.ID, converted)
-
-				return nil
-			}
-		})
+		userIDs = append(userIDs, user.UserID)
 	}
 
-	if err := eg.Wait(); err != nil {
-		log.W(ctx).Errorw("Failed to wait all function calls returned", "err", err)
+	postCountMap, err := b.store.Post().CountByUserIDs(ctx, userIDs)
+	if err != nil {
+		log.W(ctx).Errorw("Failed to count posts by userIDs", "err", err)
 		return nil, err
 	}
 
 	users := make([]*apiv1.User, 0, len(userList))
-	for _, item := range userList {
-		user, _ := m.Load(item.ID)
-		users = append(users, user.(*apiv1.User))
+	for _, userM := range userList {
+		converted := conversion.UserModelToUserV1(userM)
+		if postCount, ok := postCountMap[userM.UserID]; ok {
+			converted.PostCount = postCount
+		}
+		users = append(users, converted)
 	}
 
 	log.W(ctx).Debugw("Get users from backend storage", "count", len(users))
 
-	return &apiv1.ListUserResponse{TotalCount: count, Users: users}, nil
+	resp := &apiv1.ListUserResponse{TotalCount: count, Users: users}
+	if count > 0 {
+		b.cache.Set(ctx, cacheKey, resp)
+	}
+
+	return resp, nil
 }
 
 // ListWithBadPerformance 是性能较差的实现方式（已废弃）.
