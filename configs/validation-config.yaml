@@ -1,0 +1,45 @@
+# 配置验证测试文件
+# 用于验证配置文件和环境变量的配置管理机制
+
+# 服务器模式：grpc、gin、grpc-gateway
+server-mode: gin
+
+# JWT 签发密钥 - 测试用例
+jwt-key: VALIDATION-TEST-KEY-1234567890-ABCDEF
+
+# JWT Token 过期时间
+expiration: 1h
+
+# 是否启用内存数据库
+enable-memory-store: true
+
+# TLS 配置
+tls:
+  use-tls: false
+
+# HTTP 服务器配置 - 使用不同端口便于验证
+http:
+  addr: :19999
+
+# gRPC 服务器配置
+grpc:
+  addr: :19998
+
+# MySQL 数据库配置
+mysql:
+  addr: validation-mysql-host:3306
+  username: validation-user
+  password: validation-pass-123
+  database: validation-db
+  max-idle-connections: 50
+  max-open-connections: 50
+  max-connection-life-time: 30s
+  log-level: 4
+
+# 日志配置
+log:
+  disable-caller: false
+  disable-stacktrace: false
+  level: debug
+  format: console
+  output-paths: [stdout]

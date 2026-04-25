@@ -13,12 +13,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"github.com/onexstack/onexstack/pkg/authz"
 	genericoptions "github.com/onexstack/onexstack/pkg/options"
 	"github.com/onexstack/onexstack/pkg/ptr"
 	"github.com/onexstack/onexstack/pkg/store/where"
 	"github.com/onexstack/onexstack/pkg/token"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
 	"github.com/onexstack/miniblog/internal/apiserver/biz"
