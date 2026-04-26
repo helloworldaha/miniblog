@@ -57,4 +57,7 @@ var (
 
 	// ErrRemoveRole 表示在删除角色时发生错误.
 	ErrRemoveRole = &errorsx.ErrorX{Code: http.StatusInternalServerError, Reason: "InternalError.RemoveRole", Message: "Error occurred while removing the role."}
+
+	// ErrRateLimitExceeded 表示请求频率超过限制.
+	ErrRateLimitExceeded = &errorsx.ErrorX{Code: http.StatusTooManyRequests, Reason: "TooManyRequests.RateLimitExceeded", Message: "Rate limit exceeded. Please try again later."}
 )

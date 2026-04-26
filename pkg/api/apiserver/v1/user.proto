@@ -141,12 +141,24 @@ message GetUserResponse {
 
 // ListUserRequest 表示用户列表请求
 message ListUserRequest {
-    // offset 表示偏移量
-    // @gotags: form:"offset"
-    int64 offset = 1;
-    // limit 表示每页数量
-    // @gotags: form:"limit"
-    int64 limit = 2;
+    // page 表示页码，从 1 开始
+    // @gotags: form:"page"
+    int64 page = 1;
+    // pageSize 表示每页数量
+    // @gotags: form:"pageSize"
+    int64 pageSize = 2;
+    // username 表示用户名，用于搜索
+    // @gotags: form:"username"
+    optional string username = 3;
+    // sortBy 表示排序字段，支持：createdAt, username
+    // @gotags: form:"sortBy"
+    optional string sortBy = 4;
+    // sortOrder 表示排序方向，可选值：asc, desc（默认 desc）
+    // @gotags: form:"sortOrder"
+    optional string sortOrder = 5;
+    // fuzzy 表示是否使用模糊查询（LIKE），true 为模糊查询，false 为精准匹配（默认 false）
+    // @gotags: form:"fuzzy"
+    optional bool fuzzy = 6;
 }
 
 // ListUserResponse 表示用户列表响应

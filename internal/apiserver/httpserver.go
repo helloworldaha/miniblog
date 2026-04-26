@@ -75,17 +75,17 @@ func (c *ServerConfig) InstallRESTAPI(engine *gin.Engine) {
 			userv1.PUT(":userID", handler.UpdateUser)                     // 更新用户信息
 			userv1.DELETE(":userID", handler.DeleteUser)                  // 删除用户
 			userv1.GET(":userID", handler.GetUser)                        // 查询用户详情
-			userv1.GET("", handler.ListUser)                              // 查询用户列表
+			userv1.GET("", mw.RateLimitMiddleware(), handler.ListUser)    // 查询用户列表（支持搜索，有限流保护）
 		}
 
 		// 博客相关路由
 		postv1 := v1.Group("/posts", authMiddlewares...) // 所有博客相关接口都需要认证和授权
 		{
-			postv1.POST("", handler.CreatePost)       // 创建博客
-			postv1.PUT(":postID", handler.UpdatePost) // 更新博客
-			postv1.DELETE("", handler.DeletePost)     // 删除博客
-			postv1.GET(":postID", handler.GetPost)    // 查询博客详情
-			postv1.GET("", handler.ListPost)          // 查询博客列表
+			postv1.POST("", handler.CreatePost)                            // 创建博客
+			postv1.PUT(":postID", handler.UpdatePost)                      // 更新博客
+			postv1.DELETE("", handler.DeletePost)                          // 删除博客
+			postv1.GET(":postID", handler.GetPost)                         // 查询博客详情
+			postv1.GET("", mw.RateLimitMiddleware(), handler.ListPost)     // 查询博客列表（支持搜索，有限流保护）
 		}
 	}
 }

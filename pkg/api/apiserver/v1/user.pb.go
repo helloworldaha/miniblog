@@ -870,12 +870,24 @@ func (x *GetUserResponse) GetUser() *User {
 // ListUserRequest 表示用户列表请求
 type ListUserRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// offset 表示偏移量
-	// @gotags: form:"offset"
-	Offset int64 `protobuf:"varint,1,opt,name=offset,proto3" json:"offset,omitempty" form:"offset"`
-	// limit 表示每页数量
-	// @gotags: form:"limit"
-	Limit         int64 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty" form:"limit"`
+	// page 表示页码，从 1 开始
+	// @gotags: form:"page"
+	Page int64 `protobuf:"varint,1,opt,name=page,proto3" json:"page,omitempty" form:"page"`
+	// pageSize 表示每页数量
+	// @gotags: form:"pageSize"
+	PageSize int64 `protobuf:"varint,2,opt,name=pageSize,proto3" json:"pageSize,omitempty" form:"pageSize"`
+	// username 表示用户名，用于搜索
+	// @gotags: form:"username"
+	Username *string `protobuf:"bytes,3,opt,name=username,proto3,oneof" json:"username,omitempty" form:"username"`
+	// sortBy 表示排序字段，支持：createdAt, username
+	// @gotags: form:"sortBy"
+	SortBy *string `protobuf:"bytes,4,opt,name=sortBy,proto3,oneof" json:"sortBy,omitempty" form:"sortBy"`
+	// sortOrder 表示排序方向，可选值：asc, desc（默认 desc）
+	// @gotags: form:"sortOrder"
+	SortOrder *string `protobuf:"bytes,5,opt,name=sortOrder,proto3,oneof" json:"sortOrder,omitempty" form:"sortOrder"`
+	// fuzzy 表示是否使用模糊查询（LIKE），true 为模糊查询，false 为精准匹配（默认 false）
+	// @gotags: form:"fuzzy"
+	Fuzzy         *bool `protobuf:"varint,6,opt,name=fuzzy,proto3,oneof" json:"fuzzy,omitempty" form:"fuzzy"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -910,18 +922,46 @@ func (*ListUserRequest) Descriptor() ([]byte, []int) {
 	return file_apiserver_v1_user_proto_rawDescGZIP(), []int{15}
 }
 
-func (x *ListUserRequest) GetOffset() int64 {
+func (x *ListUserRequest) GetPage() int64 {
 	if x != nil {
-		return x.Offset
+		return x.Page
 	}
 	return 0
 }
 
-func (x *ListUserRequest) GetLimit() int64 {
+func (x *ListUserRequest) GetPageSize() int64 {
 	if x != nil {
-		return x.Limit
+		return x.PageSize
 	}
 	return 0
+}
+
+func (x *ListUserRequest) GetUsername() string {
+	if x != nil && x.Username != nil {
+		return *x.Username
+	}
+	return ""
+}
+
+func (x *ListUserRequest) GetSortBy() string {
+	if x != nil && x.SortBy != nil {
+		return *x.SortBy
+	}
+	return ""
+}
+
+func (x *ListUserRequest) GetSortOrder() string {
+	if x != nil && x.SortOrder != nil {
+		return *x.SortOrder
+	}
+	return ""
+}
+
+func (x *ListUserRequest) GetFuzzy() bool {
+	if x != nil && x.Fuzzy != nil {
+		return *x.Fuzzy
+	}
+	return false
 }
 
 // ListUserResponse 表示用户列表响应

@@ -1,0 +1,30 @@
+server-mode: gin
+jwt-key: Rtg8BPKNEf2mB4mgvKONGPZZQSaJWNLijxR42qRgq0iBb5
+expiration: 2h
+enable-memory-store: true
+
+tls:
+  use-tls: false
+
+http:
+  addr: :5555
+
+grpc:
+  addr: :6666
+
+mysql:
+  addr: 127.0.0.1
+  username: miniblog
+  password: miniblog1234
+  database: miniblog
+  max-idle-connections: 100
+  max-open-connections: 100
+  max-connection-life-time: 10s
+  log-level: 4
+
+log:
+  disable-caller: false
+  disable-stacktrace: false
+  level: debug
+  format: console
+  output-paths: [stdout]

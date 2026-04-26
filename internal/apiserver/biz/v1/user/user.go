@@ -191,12 +191,58 @@ func (b *userBiz) Get(ctx context.Context, rq *apiv1.GetUserRequest) (*apiv1.Get
 
 // List 实现 UserBiz 接口中的 List 方法.
 func (b *userBiz) List(ctx context.Context, rq *apiv1.ListUserRequest) (*apiv1.ListUserResponse, error) {
-	whr := where.P(int(rq.GetOffset()), int(rq.GetLimit()))
-	if contextx.Username(ctx) != known.AdminUsername {
-		whr.T(ctx)
+	var count int64
+	var userList []*model.UserM
+	var err error
+
+	page := rq.GetPage()
+	pageSize := rq.GetPageSize()
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 10
+	}
+	offset := int((page - 1) * pageSize)
+	limit := int(pageSize)
+
+	if rq.Username != nil && rq.GetUsername() != "" {
+		searchOpts := &store.SearchOptions{
+			Keyword:   rq.GetUsername(),
+			Field:     "username",
+			Fuzzy:     rq.GetFuzzy(),
+			SortBy:    rq.GetSortBy(),
+			SortOrder: rq.GetSortOrder(),
+			Offset:    offset,
+			Limit:     limit,
+		}
+
+		if contextx.Username(ctx) != known.AdminUsername {
+			searchOpts.BaseOpts = where.T(ctx)
+		}
+
+		count, userList, err = b.store.User().Search(ctx, searchOpts)
+	} else {
+		whr := where.P(offset, limit)
+		if contextx.Username(ctx) != known.AdminUsername {
+			whr.T(ctx)
+		}
+
+		if rq.SortBy != nil && rq.GetSortBy() != "" {
+			searchOpts := &store.SearchOptions{
+				BaseOpts:  whr,
+				SortBy:    rq.GetSortBy(),
+				SortOrder: rq.GetSortOrder(),
+				Offset:    offset,
+				Limit:     limit,
+			}
+			count, userList, err = b.store.User().Search(ctx, searchOpts)
+		} else {
+			count, userList, err = b.store.User().List(ctx, whr)
+		}
 	}
 
-	count, userList, err := b.store.User().List(ctx, whr)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +292,19 @@ func (b *userBiz) List(ctx context.Context, rq *apiv1.ListUserRequest) (*apiv1.L
 
 // ListWithBadPerformance 是性能较差的实现方式（已废弃）.
 func (b *userBiz) ListWithBadPerformance(ctx context.Context, rq *apiv1.ListUserRequest) (*apiv1.ListUserResponse, error) {
-	whr := where.P(int(rq.GetOffset()), int(rq.GetLimit()))
+	page := rq.GetPage()
+	pageSize := rq.GetPageSize()
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 10
+	}
+	offset := int((page - 1) * pageSize)
+	limit := int(pageSize)
+
+	whr := where.P(offset, limit)
 	if contextx.Username(ctx) != known.AdminUsername {
 		whr.T(ctx)
 	}

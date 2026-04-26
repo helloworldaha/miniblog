@@ -107,7 +107,7 @@ func main() {
 	log.Printf("[GetPost        ] Success to get post: %v", createPostResponse.PostID)
 
 	// 请求 ListPost 接口
-	listResponse, err := client.ListPost(ctx, &apiv1.ListPostRequest{Offset: 0, Limit: *limit})
+	listResponse, err := client.ListPost(ctx, &apiv1.ListPostRequest{Page: 1, PageSize: *limit})
 	if err != nil {
 		log.Printf("Failed to list post: %v", err)
 		return

@@ -107,8 +107,52 @@ func (b *postBiz) Get(ctx context.Context, rq *apiv1.GetPostRequest) (*apiv1.Get
 
 // List 实现 PostBiz 接口中的 List 方法.
 func (b *postBiz) List(ctx context.Context, rq *apiv1.ListPostRequest) (*apiv1.ListPostResponse, error) {
-	whr := where.T(ctx).P(int(rq.GetOffset()), int(rq.GetLimit()))
-	count, postList, err := b.store.Post().List(ctx, whr)
+	var count int64
+	var postList []*model.PostM
+	var err error
+
+	page := rq.GetPage()
+	pageSize := rq.GetPageSize()
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 10
+	}
+	offset := int((page - 1) * pageSize)
+	limit := int(pageSize)
+
+	if rq.Title != nil && rq.GetTitle() != "" {
+		searchOpts := &store.SearchOptions{
+			BaseOpts:  where.T(ctx),
+			Keyword:   rq.GetTitle(),
+			Field:     "title",
+			Fuzzy:     rq.GetFuzzy(),
+			SortBy:    rq.GetSortBy(),
+			SortOrder: rq.GetSortOrder(),
+			Offset:    offset,
+			Limit:     limit,
+		}
+
+		count, postList, err = b.store.Post().Search(ctx, searchOpts)
+	} else {
+		whr := where.T(ctx).P(offset, limit)
+
+		if rq.SortBy != nil && rq.GetSortBy() != "" {
+			searchOpts := &store.SearchOptions{
+				BaseOpts:  whr,
+				SortBy:    rq.GetSortBy(),
+				SortOrder: rq.GetSortOrder(),
+				Offset:    offset,
+				Limit:     limit,
+			}
+			count, postList, err = b.store.Post().Search(ctx, searchOpts)
+		} else {
+			count, postList, err = b.store.Post().List(ctx, whr)
+		}
+	}
+
 	if err != nil {
 		return nil, err
 	}
