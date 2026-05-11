@@ -644,28 +644,28 @@ func (b *postBiz) Create(...) {
 
 ```mermaid
 flowchart TD
-    A[Layer 4: HTTP Handler] --> B[Layer 3: Biz (Service)]
-    B --> C[Layer 2: Store (DAO)]
-    C --> D[Layer 1: Database]
+    L4[Layer 4 - HTTP Handler] --> L3[Layer 3 - Biz Service]
+    L3 --> L2[Layer 2 - Store DAO]
+    L2 --> L1[Layer 1 - Database]
 
-    A1[post.go, user.go, healthz.go]
-    A2[职责: 参数绑定、调用 Biz、响应格式化]
+    H1[post.go, user.go, healthz.go]
+    H2[职责: 参数绑定、调用 Biz、响应格式化]
 
     B1[v1/post/post.go, v1/user/user.go]
     B2[职责: 业务规则、数据转换、事务编排]
 
-    C1[post.go, user.go, concrete_post.go]
-    C2[职责: CRUD封装、数据持久化、事务管理]
+    S1[post.go, user.go, concrete_post.go]
+    S2[职责: CRUD封装、数据持久化、事务管理]
 
-    D1[(MySQL)]
+    DB[MySQL]
 
-    A --> A1
-    A --> A2
-    B --> B1
-    B --> B2
-    C --> C1
-    C --> C2
-    D --> D1
+    L4 --> H1
+    L4 --> H2
+    L3 --> B1
+    L3 --> B2
+    L2 --> S1
+    L2 --> S2
+    L1 --> DB
 ```
 
 **各层说明：**
